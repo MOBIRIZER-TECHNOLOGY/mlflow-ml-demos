@@ -33,7 +33,7 @@ def download(path=config.DATA_CSV):
     raw = fetch_california_housing(as_frame=True, data_home=path.parent / "raw")
     df = raw.frame.rename(columns=RENAME)
     path.parent.mkdir(parents=True, exist_ok=True)
-    df.to_csv(path, index=False)
+    df.to_csv(path, index=False, lineterminator="\n")  # same bytes on every OS
     return path
 
 
