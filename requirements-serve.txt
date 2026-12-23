@@ -1,0 +1,5 @@
+# Only what the API container needs: no MLflow, no plotting.
+scikit-learn==1.9.0
+pandas==3.1.2
+numpy==2.5.5
+fastapi[standard]==0.168.4
