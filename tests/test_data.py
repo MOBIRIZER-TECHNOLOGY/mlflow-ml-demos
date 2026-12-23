@@ -6,7 +6,7 @@ import pytest
 
 from mldemo import datasets as ds
 
-COLS = ds.HOUSING_FEATURES + [ds.HOUSING_TARGET]
+COLS = [*ds.HOUSING_FEATURES, ds.HOUSING_TARGET]
 
 
 def test_housing_loads_clean():

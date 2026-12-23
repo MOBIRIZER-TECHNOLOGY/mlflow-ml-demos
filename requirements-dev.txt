@@ -1,0 +1,4 @@
+# Free code and dependency checks used by CI (no accounts, no secrets).
+ruff==0.17.8
+bandit==1.9.4
+pip-audit==2.10.1

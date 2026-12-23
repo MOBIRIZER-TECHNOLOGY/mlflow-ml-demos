@@ -90,7 +90,7 @@ def train_regression():
         metrics["baseline_rmse"] = evaluation.regression(y_te, base)["test_rmse"]
         metrics["linear_regression_r2"] = evaluation.regression(y_te, lin.predict(X_te))["test_r2"]
         # Linear regression is interpretable: log what each feature adds per standard deviation.
-        coefs = dict(zip(X.columns, lin[-1].coef_.round(3).tolist()))
+        coefs = dict(zip(X.columns, lin[-1].coef_.round(3).tolist(), strict=False))
         mlflow.log_dict(coefs, "linear_regression_coefficients.json")
         fig = evaluation.scatter(y_te, pred, f"{best}: test rows")
         mlflow.log_figure(fig, "plots/pred_vs_actual.png")
@@ -111,7 +111,7 @@ def train_classification():
         pred, proba = model.predict(X_te), model.predict_proba(X_te)[:, 1]
         metrics = evaluation.classification(y_te, pred, proba)
         # Statistical check against the runner-up, on the same test rows.
-        runner_up = sorted((n for n in cv if n not in (best, "baseline_majority")), key=cv.get)[-1]
+        runner_up = max((n for n in cv if n not in (best, "baseline_majority")), key=cv.get)
         other = clone(CLASSIFIERS[runner_up]).fit(X_tr, y_tr).predict(X_te)
         mlflow.log_metrics({f"vs_runner_up_{k}": v for k, v in
                             evaluation.compare_classifiers(y_te, pred, other).items()})

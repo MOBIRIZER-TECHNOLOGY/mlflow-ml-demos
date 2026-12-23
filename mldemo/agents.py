@@ -110,7 +110,7 @@ def supervisor(task, store, flaky=None):
         for f in futures:
             try:
                 results.append(f.result())
-            except Exception as e:                       # noqa: BLE001 - record, don't crash
+            except Exception as e:
                 errors.append(repr(e))
     merged = reduce_results(results).get(task["id"], {})
     # Only the supervisor decides the final status: missing evidence -> human review.

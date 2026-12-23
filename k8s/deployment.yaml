@@ -25,6 +25,12 @@ spec:
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8000
+          securityContext:          # nothing can be written or escalated inside the container
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}   # the only writable place
           resources:
             requests: {cpu: 100m, memory: 256Mi}
             limits: {cpu: 500m, memory: 512Mi}
@@ -36,3 +42,5 @@ spec:
             httpGet: {path: /health, port: 8000}
             initialDelaySeconds: 15
             periodSeconds: 15
+      volumes:
+        - {name: tmp, emptyDir: {}}

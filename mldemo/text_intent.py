@@ -64,7 +64,7 @@ def run():
     m = model().fit(X, y)
     cases = PARAPHRASES + NEGATION_PAIRS
     got = m.predict([t for t, _ in cases])
-    results = [{"text": t, "expected": e, "got": g, "pass": e == g} for (t, e), g in zip(cases, got)]
+    results = [{"text": t, "expected": e, "got": g, "pass": e == g} for (t, e), g in zip(cases, got, strict=False)]
     hard = m.predict([HARD_NEGATION])[0]
     results.append({"text": HARD_NEGATION, "expected": "not cancel", "got": hard, "pass": hard != "cancel"})
     return {"cv_macro_f1": float(f1.mean()), "tests": results,

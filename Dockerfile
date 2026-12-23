@@ -6,7 +6,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 
 COPY requirements-serve.txt .
-RUN pip install --no-cache-dir -r requirements-serve.txt
+# Install, then remove pip, setuptools and the bundled install wheels: the
+# running app never needs them, and their vendored copies of urllib3 and
+# msgpack carried known vulnerabilities (found by the Trivy image scan).
+RUN pip install --no-cache-dir -r requirements-serve.txt \
+ && pip uninstall -y pip setuptools wheel \
+ && rm -rf /usr/local/lib/python3.13/ensurepip
 
 COPY mldemo/__init__.py mldemo/config.py mldemo/reinforcement.py mldemo/api.py mldemo/
 COPY static/ static/

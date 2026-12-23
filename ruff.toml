@@ -1,0 +1,8 @@
+# Static analysis: pyflakes and pycodestyle errors, import order, bugbear
+# (likely bugs), pyupgrade, and ruff's own checks.
+line-length = 125
+target-version = "py313"
+
+[lint]
+select = ["E", "F", "I", "B", "UP", "RUF"]
+ignore = ["E402"]   # imports after os.environ.setdefault(...) are deliberate

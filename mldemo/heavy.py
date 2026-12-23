@@ -29,8 +29,14 @@ from sklearn.cluster import KMeans, MiniBatchKMeans
 from sklearn.datasets import fetch_covtype
 from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
 from sklearn.linear_model import LinearRegression, LogisticRegression
-from sklearn.metrics import (accuracy_score, adjusted_rand_score, f1_score, r2_score,
-                             root_mean_squared_error, silhouette_score)
+from sklearn.metrics import (
+    accuracy_score,
+    adjusted_rand_score,
+    f1_score,
+    r2_score,
+    root_mean_squared_error,
+    silhouette_score,
+)
 from sklearn.model_selection import train_test_split
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
@@ -41,8 +47,8 @@ from mldemo import reinforcement as rl
 SIZES = [5_000, 50_000, None]  # None = all training rows
 
 
-def measure(fn):
-    """Run fn, return (result, seconds, peak extra memory in MB)."""
+def measure(fn, *args, **kwargs):
+    """Run fn(*args, **kwargs); return (result, seconds, peak extra memory in MB)."""
     proc = psutil.Process()
     base = peak = proc.memory_info().rss
     done = threading.Event()
@@ -56,7 +62,7 @@ def measure(fn):
     t = threading.Thread(target=watch, daemon=True)
     t.start()
     t0 = time.perf_counter()
-    out = fn()
+    out = fn(*args, **kwargs)
     secs = time.perf_counter() - t0
     done.set()
     t.join()
@@ -68,6 +74,14 @@ def row(task, data, model, rows, secs, mb, **scores):
          "fit_seconds": secs, "peak_extra_mb": mb, **{k: round(float(v), 4) for k, v in scores.items()}}
     print(r, flush=True)
     return r
+
+
+def greedy(q):
+    return lambda state: int(q[state].argmax())
+
+
+def random_policy(rng):
+    return lambda state: int(rng.integers(4))
 
 
 def slices(X, y):
@@ -91,7 +105,7 @@ def classification(cov):
     X, y = datasets.tumours()                       # the small demo data, for reference
     X_tr, X_te, y_tr, y_te = train_test_split(X, y, test_size=0.2, stratify=y, random_state=config.SEED)
     for name, make in models.items():
-        m, s, mb = measure(lambda: make().fit(X_tr, y_tr))
+        m, s, mb = measure(make().fit, X_tr, y_tr)
         p = m.predict(X_te)
         out.append(row("classification", "tumours (demo)", name, len(X_tr), s, mb,
                        accuracy=accuracy_score(y_te, p), macro_f1=f1_score(y_te, p, average="macro")))
@@ -99,7 +113,7 @@ def classification(cov):
                                               stratify=cov.target, random_state=config.SEED)
     for Xs, ys in slices(X_tr, y_tr):
         for name, make in models.items():
-            m, s, mb = measure(lambda: make().fit(Xs, ys))
+            m, s, mb = measure(make().fit, Xs, ys)
             p = m.predict(X_te)
             out.append(row("classification", "covertype", name, len(Xs), s, mb,
                            accuracy=accuracy_score(y_te, p), macro_f1=f1_score(y_te, p, average="macro")))
@@ -116,7 +130,7 @@ def regression(cov):
     X, y, _ = datasets.housing()                    # the small demo data, for reference
     X_tr, X_te, y_tr, y_te = train_test_split(X, y, test_size=0.2, random_state=config.SEED)
     for name, make in models.items():
-        m, s, mb = measure(lambda: make().fit(X_tr, y_tr))
+        m, s, mb = measure(make().fit, X_tr, y_tr)
         p = m.predict(X_te)
         out.append(row("regression", "housing (demo)", name, len(X_tr), s, mb,
                        r2=r2_score(y_te, p), rmse=root_mean_squared_error(y_te, p)))
@@ -125,7 +139,7 @@ def regression(cov):
                                               random_state=config.SEED)
     for Xs, ys in slices(X_tr, y_tr):
         for name, make in models.items():
-            m, s, mb = measure(lambda: make().fit(Xs, ys))
+            m, s, mb = measure(make().fit, Xs, ys)
             p = m.predict(X_te)
             out.append(row("regression", "covertype elevation (m)", name, len(Xs), s, mb,
                            r2=r2_score(y_te, p), rmse=root_mean_squared_error(y_te, p)))
@@ -148,7 +162,7 @@ def clustering(cov):
     for n in SIZES:
         Xs = X if n is None else X[:n]
         for name, make in models.items():
-            m, s, mb = measure(lambda: make().fit(Xs))
+            m, s, mb = measure(make().fit, Xs)
             labels = m.predict(X[sample])
             out.append(row("clustering", "covertype terrain", name, len(Xs), s, mb,
                            silhouette=silhouette_score(X[sample], labels),
@@ -161,10 +175,9 @@ def reinforcement():
     for n, episodes in [(5, 3000), (10, 6000), (15, 12000)]:
         layout = rl.LAYOUT if n == 5 else rl.random_layout(n)
         steps = 4 * n * n
-        q, s, mb = measure(lambda: rl.q_learning(episodes=episodes, layout=layout, max_steps=steps))
-        res = rl.evaluate(lambda st: int(q[st].argmax()), runs=200, layout=layout, max_steps=steps)
-        rng = np.random.default_rng(0)
-        rnd = rl.evaluate(lambda st: int(rng.integers(4)), runs=200, layout=layout, max_steps=steps)
+        q, s, mb = measure(rl.q_learning, episodes=episodes, layout=layout, max_steps=steps)
+        res = rl.evaluate(greedy(q), runs=200, layout=layout, max_steps=steps)
+        rnd = rl.evaluate(random_policy(np.random.default_rng(0)), runs=200, layout=layout, max_steps=steps)
         out.append(row("reinforcement", f"grid {n}x{n} ({n * n} states)", "q_learning", episodes,
                        s, mb, success_rate=res["success_rate"], avg_reward=res["avg_reward"],
                        random_success_rate=rnd["success_rate"]))
@@ -172,7 +185,7 @@ def reinforcement():
 
 
 def table(rows, score_cols):
-    head = ["Data", "Model", "Rows / episodes", "Fit time (s)", "Peak extra MB"] + score_cols
+    head = ["Data", "Model", "Rows / episodes", "Fit time (s)", "Peak extra MB", *score_cols]
     lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for r in rows:
         cells = [r["data"], r["model"], f"{r['rows']:,}", r["fit_seconds"], r["peak_extra_mb"]]

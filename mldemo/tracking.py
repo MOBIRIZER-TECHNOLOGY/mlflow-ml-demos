@@ -13,7 +13,9 @@ it can read without a server or secrets. The repo itself is that place.
 
 import json
 import os
-import subprocess
+
+# subprocess runs one fixed git command (see git_commit), never user input.
+import subprocess  # nosec B404
 
 os.environ.setdefault("MLFLOW_DISABLE_AGENT_HINT", "1")  # quieter logs
 
@@ -33,7 +35,8 @@ def setup():
 
 def git_commit():
     try:
-        return subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=config.ROOT,
+        # Fixed arguments, no user input, no shell: safe. git is found on PATH.
+        return subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=config.ROOT,  # nosec B603 B607
                               capture_output=True, text=True, check=True).stdout.strip()
     except (OSError, subprocess.CalledProcessError):
         return "unknown"

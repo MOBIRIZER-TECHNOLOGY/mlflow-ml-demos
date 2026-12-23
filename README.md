@@ -85,12 +85,25 @@ Each demo has floors in `mldemo/config.py`, for example recall ≥ 0.92 and ROC-
 ### The pipeline (GitHub Actions)
 
 1. Pull-request guard on `models/`.
-2. `pytest`: data validation, cleaning, evals and promotion logic, RL, API.
-3. `train_all`: train all four, log to MLflow, run evals, promote if better. The results go into the run summary.
-4. Docker build, container smoke test. The Kubernetes files are checked by a test in step 2; the real deployment was run on kind.
-5. `promote` job: commits new champions (on `main` only).
+2. **Static analysis:** `ruff` (lint, likely bugs, import order) and `bandit` (security patterns in the code).
+3. **Dependency vulnerabilities:** `pip-audit` checks every pinned library against the PyPI and OSV advisory databases.
+4. `pytest`: data validation, cleaning, evals and promotion logic, RL, API, Kubernetes files.
+5. **Model evaluation:** `train_all` trains all four demos, logs them to MLflow, enforces the eval floors and promotes only a better model. The results go into the run summary.
+6. Docker build, then a **Trivy** scan of the image (OS and Python packages, secrets) and of the Dockerfile and Kubernetes files (misconfigurations). The run fails on HIGH or CRITICAL issues that have a fix.
+7. Container smoke test.
+8. `promote` job: commits new champions (on `main` only).
 
-The MLflow database and runs are uploaded as a build artifact.
+The MLflow database and runs are uploaded as a build artifact. Every tool is free, open source and needs no account or secret. SonarQube is not included, because SonarCloud needs an account.
+
+**What the checks found when they were added, and what was done:**
+
+| Check | Found | Action |
+|---|---|---|
+| ruff | Loop variables captured in lambdas in `heavy.py` (B023), plus style points | Fixed: values are passed explicitly |
+| bandit | 3 low-severity notes on the fixed `git rev-parse` call | Reviewed and marked safe: fixed arguments, no shell, no user input |
+| pip-audit | pillow 13.0.0: GHSA-rr9w-vmjp-9cg9 (crash via ImageMath on a crafted TIFF), no fixed release yet | Accepted, with the reason in the workflow: the project never opens images, and pillow is not in the serving image. Remove the ignore once a fix ships |
+| Trivy image | 5 HIGH: msgpack, setuptools and urllib3 copies bundled inside pip and setuptools | Fixed: pip, setuptools and the bundled install wheels are removed from the final image. Now clean |
+| Trivy config | Kubernetes container could write its root filesystem | Fixed: read-only root filesystem, no privilege escalation, all Linux capabilities dropped, a writable `/tmp` only. Re-tested on kind |
 
 ## Production basics shown
 

@@ -1,6 +1,6 @@
-# On every push: data checks and tests, train all four demos, run the evals,
-# promote a model only if it beats the champion in models/, then build and
-# smoke-test the container. Free GitHub-hosted runner, CPU only, no secrets.
+# On every push: static analysis, dependency and image scans, data checks and
+# tests, train all four demos, run the evals, promote a model only if it beats
+# the champion in models/, then build, scan and smoke-test the container. Free GitHub-hosted runner, CPU only, no secrets.
 name: ml-pipeline
 
 on:
@@ -42,7 +42,18 @@ jobs:
           cache: pip
 
       - name: Install
-        run: pip install -r requirements.txt
+        run: pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Static analysis (ruff lint, bandit security)
+        run: |
+          ruff check .
+          bandit -q -r mldemo
+
+      - name: Known vulnerabilities in Python libraries (pip-audit)
+        # Accepted risk, reviewed: pillow GHSA-rr9w-vmjp-9cg9 has no fixed release
+        # yet. It needs ImageMath on a crafted TIFF; this project never opens
+        # images, and pillow is not in the serving image.
+        run: pip-audit -r requirements.txt -r requirements-serve.txt --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
       - name: Data checks and tests (incl. Kubernetes files)
         run: pytest
@@ -59,6 +70,13 @@ jobs:
 
       - name: Build image
         run: docker build -t ml-demos:${{ github.sha }} .
+
+      - name: Scan image, Dockerfile and Kubernetes files (Trivy)
+        # Fails on HIGH or CRITICAL issues that have a fix available.
+        run: |
+          trivy="docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v $PWD:/src:ro aquasec/trivy:0.77.0"
+          $trivy image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed --scanners vuln,secret ml-demos:${{ github.sha }}
+          $trivy config --exit-code 1 --severity HIGH,CRITICAL /src
 
       - name: Smoke-test the container
         run: |

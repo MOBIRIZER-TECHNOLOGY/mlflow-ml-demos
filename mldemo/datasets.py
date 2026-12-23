@@ -57,7 +57,7 @@ def clean(df, rules, required):
 
 def housing():
     raw = pd.read_csv(config.DATA_DIR / "california_housing.csv")
-    df, report = clean(raw, HOUSING_RULES, HOUSING_FEATURES + [HOUSING_TARGET])
+    df, report = clean(raw, HOUSING_RULES, [*HOUSING_FEATURES, HOUSING_TARGET])
     return df[HOUSING_FEATURES], df[HOUSING_TARGET], report
 
 
