@@ -4,5 +4,4 @@ __pycache__/
 data/raw/
 mlruns/
 mlflow.db
-model/
 reports/

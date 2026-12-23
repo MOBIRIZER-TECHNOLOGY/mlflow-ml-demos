@@ -1,0 +1,138 @@
+{
+  "classification": {
+    "algorithm": "logistic_regression",
+    "cv_f1": {
+      "baseline_majority": 0.0,
+      "logistic_regression": 0.9616227164572395,
+      "random_forest": 0.9443269585575956
+    },
+    "features": [
+      "mean radius",
+      "mean texture",
+      "mean perimeter",
+      "mean area",
+      "mean smoothness",
+      "mean compactness",
+      "mean concavity",
+      "mean concave points",
+      "mean symmetry",
+      "mean fractal dimension",
+      "radius error",
+      "texture error",
+      "perimeter error",
+      "area error",
+      "smoothness error",
+      "compactness error",
+      "concavity error",
+      "concave points error",
+      "symmetry error",
+      "fractal dimension error",
+      "worst radius",
+      "worst texture",
+      "worst perimeter",
+      "worst area",
+      "worst smoothness",
+      "worst compactness",
+      "worst concavity",
+      "worst concave points",
+      "worst symmetry",
+      "worst fractal dimension"
+    ],
+    "git_commit": "1e810fe",
+    "metrics": {
+      "test_accuracy": 0.97368,
+      "test_f1": 0.96386,
+      "test_precision": 0.97561,
+      "test_recall": 0.95238,
+      "test_roc_auc": 0.99537
+    }
+  },
+  "clustering": {
+    "algorithm": "kmeans_k3",
+    "cluster_sizes": [
+      65,
+      51,
+      62
+    ],
+    "features": [
+      "alcohol",
+      "malic_acid",
+      "ash",
+      "alcalinity_of_ash",
+      "magnesium",
+      "total_phenols",
+      "flavanoids",
+      "nonflavanoid_phenols",
+      "proanthocyanins",
+      "color_intensity",
+      "hue",
+      "od280/od315_of_diluted_wines",
+      "proline"
+    ],
+    "git_commit": "1e810fe",
+    "metrics": {
+      "ari_vs_hidden_labels": 0.89749,
+      "davies_bouldin": 1.38919,
+      "k": 3,
+      "silhouette": 0.28486,
+      "stability_ari": 0.97862
+    }
+  },
+  "regression": {
+    "algorithm": "gradient_boosting",
+    "cv_rmse": {
+      "baseline_mean": 1.1561718526507854,
+      "gradient_boosting": 0.46443305611027463,
+      "linear_regression": 0.7205095145054943
+    },
+    "features": [
+      "median_income",
+      "house_age",
+      "avg_rooms",
+      "avg_bedrooms",
+      "population",
+      "avg_occupancy",
+      "latitude",
+      "longitude"
+    ],
+    "git_commit": "1e810fe",
+    "linear_coefficients": {
+      "avg_bedrooms": 0.339,
+      "avg_occupancy": -0.041,
+      "avg_rooms": -0.294,
+      "house_age": 0.123,
+      "latitude": -0.897,
+      "longitude": -0.87,
+      "median_income": 0.854,
+      "population": -0.002
+    },
+    "metrics": {
+      "baseline_rmse": 1.14486,
+      "linear_regression_r2": 0.57579,
+      "test_mae": 0.30154,
+      "test_r2": 0.84266,
+      "test_rmse": 0.45407
+    }
+  },
+  "reinforcement": {
+    "algorithm": "q_learning",
+    "alpha": 0.1,
+    "episodes": 3000,
+    "gamma": 0.95,
+    "git_commit": "1e810fe",
+    "metrics": {
+      "avg_reward": 0.836,
+      "avg_steps": 8.564,
+      "random_avg_reward": -32.812,
+      "random_success_rate": 0.04,
+      "success_rate": 0.92
+    },
+    "policy": [
+      ">>>>v",
+      "v#vXv",
+      "v#v<v",
+      ">>v#v",
+      "^X>>G"
+    ]
+  }
+}

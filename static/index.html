@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ML demos</title>
+<style>
+  :root { --ink:#1f2933; --muted:#616e7c; --line:#d9e2ec; --accent:#0b6e4f; --bg:#f7f9fb; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui, sans-serif; color:var(--ink); background:var(--bg); }
+  header { padding:24px 32px 8px; }
+  h1 { margin:0; font-size:24px; }
+  header p { margin:4px 0 0; color:var(--muted); }
+  main { display:grid; grid-template-columns:repeat(auto-fit, minmax(340px, 1fr)); gap:16px; padding:16px 32px 32px; }
+  section { background:#fff; border:1px solid var(--line); border-radius:10px; padding:18px; }
+  h2 { margin:0 0 2px; font-size:17px; }
+  .kind { color:var(--accent); font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; }
+  .metrics { color:var(--muted); font-size:13px; margin:6px 0 12px; min-height:20px; }
+  label { display:flex; justify-content:space-between; gap:8px; margin:4px 0; font-size:14px; }
+  input { width:110px; padding:4px 6px; border:1px solid var(--line); border-radius:6px; }
+  button { margin:10px 8px 0 0; padding:7px 14px; border:0; border-radius:6px; background:var(--accent); color:#fff; cursor:pointer; }
+  button.alt { background:#e4e7eb; color:var(--ink); }
+  .out { margin-top:12px; padding:10px; background:var(--bg); border-radius:6px; min-height:40px; white-space:pre-wrap; font-size:14px; }
+  .grid { display:grid; grid-template-columns:repeat(5, 40px); gap:3px; margin-top:10px; }
+  .cell { width:40px; height:40px; display:flex; align-items:center; justify-content:center; border-radius:4px; background:#eef2f5; font-weight:600; }
+  .cell.wall { background:#52606d; color:#fff; } .cell.pit { background:#f8d7da; } .cell.goal { background:#c6f6d5; }
+  .cell.visited { outline:3px solid var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Machine learning demos</h1>
+  <p>Four champion models, each chosen by cross-validation, checked by evals and promoted only when better. Scores come from <code>/models</code>.</p>
+</header>
+<main>
+  <section>
+    <div class="kind">Supervised · regression</div>
+    <h2>House price</h2>
+    <div class="metrics" id="m-regression"></div>
+    <div id="house-form"></div>
+    <button onclick="house()">Predict price</button>
+    <div class="out" id="o-house"></div>
+  </section>
+
+  <section>
+    <div class="kind">Supervised · classification</div>
+    <h2>Tumour: benign or malignant</h2>
+    <div class="metrics" id="m-classification"></div>
+    <p>Loads a real row from the Breast Cancer Wisconsin data (30 measurements).</p>
+    <button class="alt" onclick="sample('tumour')">Load a random case</button>
+    <button onclick="classify()">Classify</button>
+    <div class="out" id="o-tumour"></div>
+  </section>
+
+  <section>
+    <div class="kind">Unsupervised · clustering</div>
+    <h2>Wine groups</h2>
+    <div class="metrics" id="m-clustering"></div>
+    <p>K-means found groups from 13 chemical measurements, without labels.</p>
+    <button class="alt" onclick="sample('wine')">Load a random wine</button>
+    <button onclick="cluster()">Find its group</button>
+    <div class="out" id="o-wine"></div>
+  </section>
+
+  <section>
+    <div class="kind">Reinforcement learning</div>
+    <h2>Grid agent (Q-learning)</h2>
+    <div class="metrics" id="m-reinforcement"></div>
+    <p>Reach G, avoid pits X. The floor is slippery: 10% of moves go a random way.</p>
+    <button onclick="runEpisode(true)">Run slippery episode</button>
+    <button class="alt" onclick="runEpisode(false)">Run without slips</button>
+    <div class="grid" id="grid"></div>
+    <div class="out" id="o-rl"></div>
+  </section>
+</main>
+<script>
+const HOUSE = {median_income: 8.3, house_age: 41, avg_rooms: 6.98, avg_bedrooms: 1.02,
+               population: 322, avg_occupancy: 2.56, latitude: 37.88, longitude: -122.23};
+const samples = {};
+let seed = 0;
+
+document.getElementById("house-form").innerHTML = Object.entries(HOUSE).map(([k, v]) =>
+  `<label>${k.replaceAll("_", " ")}<input id="h-${k}" type="number" step="any" value="${v}"></label>`).join("");
+
+async function api(path, body) {
+  const r = await fetch(path, body ? {method: "POST", headers: {"content-type": "application/json"},
+                                      body: JSON.stringify(body)} : {});
+  const data = await r.json();
+  if (!r.ok) throw new Error(JSON.stringify(data.detail ?? data));
+  return data;
+}
+const show = (id, text) => document.getElementById(id).textContent = text;
+const fmt = o => Object.entries(o).filter(([k, v]) => typeof v === "number")
+                       .map(([k, v]) => `${k} ${Number.isInteger(v) ? v : v.toFixed(3)}`).join(" · ");
+
+async function house() {
+  const body = Object.fromEntries(Object.keys(HOUSE).map(k => [k, +document.getElementById("h-" + k).value]));
+  try { const r = await api("/predict/house", body);
+        show("o-house", `$${r.price_usd.toLocaleString()}  (${r.model})${r.note ? "\n" + r.note : ""}`); }
+  catch (e) { show("o-house", "Rejected: " + e.message); }
+}
+async function sample(task) {
+  const r = await api(`/examples/${task}?seed=${seed++}`);
+  samples[task] = r;
+  show(task === "tumour" ? "o-tumour" : "o-wine", `Loaded a case (true label hidden until you predict).`);
+}
+async function classify() {
+  if (!samples.tumour) await sample("tumour");
+  const r = await api("/predict/tumour", {features: samples.tumour.features});
+  show("o-tumour", `Prediction: ${r.prediction} (P(malignant) = ${r.malignant_probability})\nActual: ${samples.tumour.true_label}`);
+}
+async function cluster() {
+  if (!samples.wine) await sample("wine");
+  const r = await api("/predict/wine", {features: samples.wine.features});
+  show("o-wine", `Cluster ${r.cluster} of ${r.clusters} (${r.cluster_size} wines in it)\nHidden label, for checking only: ${samples.wine.true_label}`);
+}
+async function runEpisode(slippery) {
+  const r = await api("/rl/episode", {seed: seed++, slippery});
+  const visited = new Set(r.path.map(([a, b]) => a * 5 + b));
+  document.getElementById("grid").innerHTML = r.layout.flatMap((row, i) => [...row].map((ch, j) => {
+    const cls = {"#": "wall", "X": "pit", "G": "goal"}[ch] ?? "";
+    return `<div class="cell ${cls} ${visited.has(i * 5 + j) ? "visited" : ""}">${"#XG".includes(ch) ? ch : r.policy[i][j]}</div>`;
+  })).join("");
+  show("o-rl", `${r.reached_goal ? "Reached the goal" : "Did not reach the goal"} in ${r.steps} steps, reward ${r.reward}`);
+}
+api("/models").then(m => Object.entries(m).forEach(([t, v]) =>
+  show("m-" + t, `${v.algorithm}: ` + fmt(v.metrics))));
+runEpisode(false);
+</script>
+</body>
+</html>
