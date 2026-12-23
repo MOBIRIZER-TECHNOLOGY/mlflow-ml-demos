@@ -29,26 +29,32 @@ N = len(LAYOUT)
 SLIP, MAX_STEPS = 0.1, 50
 
 
-def step(state, action, rng, slip=SLIP):
+def step(state, action, rng, slip=SLIP, layout=LAYOUT):
+    n = len(layout)
     if rng.random() < slip:
         action = rng.integers(4)
-    r, c = divmod(state, N)
+    r, c = divmod(state, n)
     nr, nc = r + MOVES[action][0], c + MOVES[action][1]
-    if not (0 <= nr < N and 0 <= nc < N) or LAYOUT[nr][nc] == "#":
+    if not (0 <= nr < n and 0 <= nc < n) or layout[nr][nc] == "#":
         nr, nc = r, c                                   # bumped into a wall: stay
-    cell = LAYOUT[nr][nc]
+    cell = layout[nr][nc]
+    # Goal and pit rewards grow with the grid (10 on the 5x5 demo grid).
+    # Otherwise, on a big grid, the step costs of the long walk to the goal
+    # outweigh the pit penalty, and the agent "learns" to jump into the
+    # nearest pit: a misspecified reward, not a learning bug.
+    big = 10.0 * (n / 5) ** 2
     if cell == "G":
-        return nr * N + nc, 10.0, True
+        return nr * n + nc, big, True
     if cell == "X":
-        return nr * N + nc, -10.0, True
-    return nr * N + nc, -1.0, False
+        return nr * n + nc, -big, True
+    return nr * n + nc, -1.0, False
 
 
-def episode(policy, rng, slip=SLIP):
+def episode(policy, rng, slip=SLIP, layout=LAYOUT, max_steps=MAX_STEPS):
     """Run one episode. policy(state) -> action. Returns reward, path, reached goal."""
     s, total, path = 0, 0.0, [0]
-    for _ in range(MAX_STEPS):
-        s, r, done = step(s, policy(s), rng, slip)
+    for _ in range(max_steps):
+        s, r, done = step(s, policy(s), rng, slip, layout)
         total += r
         path.append(int(s))
         if done:
@@ -56,15 +62,16 @@ def episode(policy, rng, slip=SLIP):
     return total, path, False
 
 
-def q_learning(episodes=3000, alpha=0.1, gamma=0.95, seed=config.SEED):
+def q_learning(episodes=3000, alpha=0.1, gamma=0.95, seed=config.SEED,
+               layout=LAYOUT, max_steps=MAX_STEPS):
     rng = np.random.default_rng(seed)
-    q = np.zeros((N * N, 4))
+    q = np.zeros((len(layout) ** 2, 4))
     for ep in range(episodes):
         eps = max(0.05, 1.0 - ep / (0.7 * episodes))
         s = 0
-        for _ in range(MAX_STEPS):
+        for _ in range(max_steps):
             a = rng.integers(4) if rng.random() < eps else int(q[s].argmax())
-            s2, r, done = step(s, a, rng)
+            s2, r, done = step(s, a, rng, layout=layout)
             target = r if done else r + gamma * q[s2].max()
             q[s, a] += alpha * (target - q[s, a])
             s = s2
@@ -73,12 +80,23 @@ def q_learning(episodes=3000, alpha=0.1, gamma=0.95, seed=config.SEED):
     return q
 
 
-def evaluate(policy, runs=500, seed=config.SEED + 1):
+def evaluate(policy, runs=500, seed=config.SEED + 1, layout=LAYOUT, max_steps=MAX_STEPS):
     rng = np.random.default_rng(seed)
-    results = [episode(policy, rng) for _ in range(runs)]
+    results = [episode(policy, rng, layout=layout, max_steps=max_steps) for _ in range(runs)]
     return {"avg_reward": float(np.mean([r[0] for r in results])),
             "success_rate": float(np.mean([r[2] for r in results])),
             "avg_steps": float(np.mean([len(r[1]) - 1 for r in results]))}
+
+
+def random_layout(n, seed=config.SEED, walls=0.15, pits=0.05):
+    """A bigger random grid for the heavy-data test. Start top-left, goal
+    bottom-right; the path along the top row and right column stays open."""
+    rng = np.random.default_rng(seed)
+    cells = rng.choice(list(".#X"), size=(n, n), p=[1 - walls - pits, walls, pits])
+    cells[0, :] = "."
+    cells[:, -1] = "."
+    cells[0, 0], cells[-1, -1] = "S", "G"
+    return ["".join(row) for row in cells]
 
 
 def policy_grid(q):

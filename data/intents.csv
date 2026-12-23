@@ -1,0 +1,49 @@
+text,intent
+cancel my subscription,cancel
+I want to cancel my plan,cancel
+please cancel my account,cancel
+stop my membership for good,cancel
+end my subscription today,cancel
+how do I cancel,cancel
+close my account permanently,cancel
+I'd like to terminate my plan,cancel
+cancel everything and stop charging me,cancel
+I want to quit the service,cancel
+unsubscribe me please,cancel
+cancell my plan,cancel
+pause my subscription for a month,pause
+can I put my plan on hold,pause
+freeze my membership while I travel,pause
+I want a break from my plan for two weeks,pause
+hold my subscription until next month,pause
+temporarily stop my plan,pause
+pause billing for now,pause
+skip next month but keep my account,pause
+do not cancel my plan just pause it,pause
+"don't cancel, put it on hold",pause
+can I suspend my account for a while,pause
+pasue my plan,pause
+I cannot log in,login
+I am locked out of my account,login
+my password is not working,login
+login keeps failing,login
+reset my password,login
+I forgot my password,login
+the app says wrong password,login
+cant sign in,login
+two factor code never arrives,login
+my account is locked,login
+unable to access my account,login
+logn error again,login
+I was charged twice,billing
+why is my bill so high,billing
+refund my last payment,billing
+update my credit card,billing
+I see a wrong charge on my card,billing
+where is my invoice,billing
+change my payment method,billing
+the price went up without notice,billing
+I need a receipt for last month,billing
+billing address is wrong,billing
+double charge on my statement,billing
+my payment failed,billing

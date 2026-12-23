@@ -15,7 +15,7 @@ Small, readable demos of the three kinds of machine learning, each with evals. E
 py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 
-.\.venv\Scripts\python.exe -m pytest                        # 25 tests, about 40 s
+.\.venv\Scripts\python.exe -m pytest                        # 30 tests, about 40 s
 .\.venv\Scripts\python.exe -m mldemo.train_all              # train, eval, promote if better (~40 s)
 .\.venv\Scripts\python.exe -m uvicorn mldemo.api:app --port 8000
 # demo page: http://localhost:8000     API docs: http://localhost:8000/docs
@@ -25,7 +25,9 @@ py -3.13 -m venv .venv
 
 .\.venv\Scripts\python.exe -m mldemo.drift --simulate income_up   # 1 feature drifted -> investigate
 .\.venv\Scripts\python.exe -m mldemo.drift --simulate move_south  # 2 features -> retrain
-.\.venv\Scripts\python.exe -m mldemo.heavy                  # heavy-data comparison (~2 min)
+.\.venv\Scripts\python.exe -m mldemo.heavy                  # heavy-data timing, all four kinds (~3 min)
+.\.venv\Scripts\python.exe -m mldemo.text_intent            # text intents + semantic tests
+.\.venv\Scripts\python.exe -m mldemo.agents                 # agent coordination patterns
 ```
 
 Docker and Kubernetes:
@@ -62,7 +64,7 @@ data -> clean -> split 80/20 -> cross-validate candidates -> refit best -> test 
 | `mldemo/train_all.py` | Runs all four. Exits 1 if any eval fails |
 | `mldemo/api.py`, `static/index.html` | API and the one demo page |
 | `mldemo/drift.py` | Input drift check: KS test per feature, alert vs retrain |
-| `mldemo/heavy.py` | Heavy-data scaling experiment (local only) |
+| `mldemo/heavy.py` | Heavy-data timing for all four kinds of learning (local only) |
 | `k8s/` | Deployment (2 replicas, probes, limits, rolling update) and Service |
 | `.github/workflows/ci.yml` | The pipeline |
 
@@ -100,32 +102,84 @@ The MLflow database and runs are uploaded as a build artifact.
 - The image is small and has no MLflow inside. It runs as a non-root user. Kubernetes uses 2 replicas, resource limits and rolling updates. A deleted pod was replaced in about 12 seconds on kind.
 - Rollback: the previous champion is a registry version and a git commit, so rolling back is a `git revert` of the promotion commit.
 
-## Heavy data: how training scales
+## Heavy data: how training scales, for every kind of learning
 
-To see behaviour beyond toy sizes, `mldemo/heavy.py` trains on **Covertype** (UCI, CC BY 4.0): 581,012 forest cells, 54 features, 7 classes, about 1,000× the tumour data. Both models are trained on 5k, 50k and all 465k training rows and scored on the same 116k test rows. Run on a 24-thread CPU with 24 GB RAM.
+`mldemo/heavy.py` reruns each kind of learning on much bigger data and measures fit time, peak extra memory and scores. Run it with `python -m mldemo.heavy`, which takes about 3 minutes.
 
-| Data | Model | Training rows | Fit time (s) | Peak extra memory (MB) | Accuracy | Macro F1 |
+- **Data:** **Covertype** (UCI, CC BY 4.0): 581,012 forest cells with 54 features, about 1,000× the demo data. One dataset serves three tasks:
+  - regression: predict elevation from the other 53 features
+  - classification: predict the 7 tree-cover types
+  - clustering: group cells by the 10 terrain measurements
+- **Reinforcement learning:** "bigger" means a bigger world, with grids growing from 25 to 225 states.
+- **Method:** models are trained on 5k, 50k and all rows, and scored on one fixed test set.
+- **Machine:** 24-thread CPU, 24 GB RAM. The GPU (RTX 5050 Laptop, 8 GB) is not needed for these models.
+
+#### Regression
+
+| Data | Model | Rows / episodes | Fit time (s) | Peak extra MB | r2 | rmse |
 |---|---|---|---|---|---|---|
-| tumours (small) | logistic regression | 455 | 0.01 | 0.1 | 0.965 | 0.962 |
-| tumours (small) | gradient boosting | 455 | 0.16 | 3 | 0.965 | 0.962 |
-| covertype | logistic regression | 5,000 | 0.28 | 9 | 0.718 | 0.520 |
-| covertype | gradient boosting | 5,000 | 4.6 | 7 | 0.781 | 0.654 |
-| covertype | logistic regression | 50,000 | 2.5 | 38 | 0.722 | 0.527 |
-| covertype | gradient boosting | 50,000 | 10.5 | 21 | 0.850 | 0.806 |
-| covertype | logistic regression | 464,809 | 27.7 | 378 | 0.723 | 0.531 |
-| covertype | gradient boosting | 464,809 | 38.6 | 143 | 0.866 | 0.857 |
+| housing (demo) | linear_regression | 16,512 | 0.13 | 2.1 | 0.5758 | 0.7456 |
+| housing (demo) | gradient_boosting | 16,512 | 0.43 | 4.2 | 0.8487 | 0.4453 |
+| covertype elevation (m) | linear_regression | 5,000 | 0.01 | 0.0 | 0.7777 | 131.768 |
+| covertype elevation (m) | gradient_boosting | 5,000 | 0.45 | 0.0 | 0.8245 | 117.0661 |
+| covertype elevation (m) | linear_regression | 50,000 | 0.15 | 44.3 | 0.781 | 130.7924 |
+| covertype elevation (m) | gradient_boosting | 50,000 | 1.19 | 12.8 | 0.8743 | 99.0723 |
+| covertype elevation (m) | linear_regression | 464,809 | 1.3 | 369.8 | 0.7811 | 130.7487 |
+| covertype elevation (m) | gradient_boosting | 464,809 | 5.06 | 142.5 | 0.8759 | 98.4589 |
+
+#### Classification
+
+| Data | Model | Rows / episodes | Fit time (s) | Peak extra MB | accuracy | macro_f1 |
+|---|---|---|---|---|---|---|
+| tumours (demo) | logistic_regression | 455 | 0.02 | 0.1 | 0.9649 | 0.9619 |
+| tumours (demo) | gradient_boosting | 455 | 0.23 | 2.8 | 0.9649 | 0.9615 |
+| covertype | logistic_regression | 5,000 | 0.25 | 8.5 | 0.7179 | 0.5195 |
+| covertype | gradient_boosting | 5,000 | 5.0 | 11.2 | 0.7811 | 0.6538 |
+| covertype | logistic_regression | 50,000 | 2.47 | 38.2 | 0.7223 | 0.5266 |
+| covertype | gradient_boosting | 50,000 | 9.33 | 19.1 | 0.8496 | 0.8059 |
+| covertype | logistic_regression | 464,809 | 27.03 | 367.2 | 0.7234 | 0.5306 |
+| covertype | gradient_boosting | 464,809 | 37.03 | 134.6 | 0.8658 | 0.8572 |
+
+#### Clustering
+
+| Data | Model | Rows / episodes | Fit time (s) | Peak extra MB | silhouette | ari_vs_cover_type |
+|---|---|---|---|---|---|---|
+| covertype terrain | kmeans | 5,000 | 0.15 | 1.5 | 0.1606 | 0.0237 |
+| covertype terrain | minibatch_kmeans | 5,000 | 0.06 | 2.0 | 0.1623 | 0.0229 |
+| covertype terrain | kmeans | 50,000 | 0.14 | 12.5 | 0.172 | 0.0235 |
+| covertype terrain | minibatch_kmeans | 50,000 | 0.2 | 4.7 | 0.1594 | 0.0253 |
+| covertype terrain | kmeans | 581,012 | 1.1 | 108.5 | 0.1579 | 0.0275 |
+| covertype terrain | minibatch_kmeans | 581,012 | 2.55 | 21.3 | 0.1464 | 0.0191 |
+
+#### Reinforcement learning
+
+| Data | Model | Rows / episodes | Fit time (s) | Peak extra MB | success_rate | avg_reward | random_success_rate |
+|---|---|---|---|---|---|---|---|
+| grid 5x5 (25 states) | q_learning | 3,000 | 0.17 | 0.1 | 0.91 | 0.6 | 0.075 |
+| grid 10x10 (100 states) | q_learning | 6,000 | 0.8 | 0.0 | 0.99 | 19.58 | 0.08 |
+| grid 15x15 (225 states) | q_learning | 12,000 | 1.74 | 0.0 | 1.0 | 59.065 | 0.0 |
 
 What it shows:
 
-- **More data only helps a model that can use it.** Logistic regression stays at about 0.72 from 5k to 465k rows, because a linear boundary is the limit (high bias). Boosting keeps improving, from 0.78 to 0.87, with macro F1 rising from 0.65 to 0.86 as rare classes get enough examples.
-- **Cost grows roughly linearly.** Logistic regression time is about 100× for 100× the rows. Boosting bins features into histograms, so time grows slower than the data (8× for 93× the rows) and memory stays lower.
-- **On small, easy data, the simple model ties.** On the tumours, logistic regression equals boosting and trains 16× faster, so it is the better choice there.
-- **A debugging lesson.** With the default learning rate, boosting on the 5k slice scored 0.56, and its *training* accuracy fell from 0.89 to 0.64 as rounds went from 50 to 200. Falling training accuracy means the fit is diverging, not overfitting. A class with only 34 rows was the cause. A lower learning rate plus L2 regularisation fixed it.
-- Everything ran on the CPU. Beyond this size, the next steps are sampling for experiments, Parquet with only the needed columns, and Spark or GPU training.
+- **More data only helps a model that can use it.** Linear and logistic regression stop improving after about 5k rows: linear regression stays at R² 0.78, and logistic regression at 72% accuracy. A straight-line boundary is their limit (high bias). Gradient boosting keeps improving with more data: regression R² rises from 0.82 to 0.88, and classification from 78% to 87%, with macro F1 from 0.65 to 0.86 as the rare classes get enough rows.
+- **Cost grows roughly linearly, and the algorithm matters more than the row count.** Logistic regression takes about 100× longer for 100× the rows (27 s at full size). Histogram boosting bins features, so it grows slower than the data and uses less memory (135–143 MB vs about 370 MB). Mini-batch K-means uses 5× less memory than full K-means (21 vs 108 MB). Here it was slower, because full K-means uses all 24 threads.
+- **On small, easy data, the simple model ties.** On the tumours, logistic regression matches boosting and trains about 10× faster, so it is the better choice there.
+- **Unsupervised groups need not match the labels you care about.** The terrain clusters are weak (silhouette about 0.16) and barely relate to cover type (ARI 0.02). More data doesn't change that, because the features don't separate those classes. That's why clusters are checked by people before anyone acts on them.
+- **RL lesson 1, the state space:** a bigger world needs more episodes. Training time grows with states × episode length, from 0.2 s to 1.7 s here.
+- **RL lesson 2, a misspecified reward:** on the 15×15 grid the agent first reached the goal 0% of the time. The ~28 step penalties on the way to the goal cost more than falling into a pit (−10), so it learned to jump into the nearest pit. Scaling the goal and pit rewards with grid size fixed it (100% success). Learning worked fine all along; the reward was wrong.
+- **Boosting lesson:** with the default learning rate, boosting on the 5k slice scored 0.56, and its *training* accuracy fell from 0.89 to 0.64 as rounds went from 50 to 200. Falling training accuracy means the fit is diverging, not overfitting. A class with only 34 rows caused it. A lower learning rate plus L2 regularisation fixed it.
+- **Beyond this size:** sample for experiments, use Parquet with only the needed columns, and move to Spark, or GPU libraries for boosting and deep learning.
+
+## Extra mini-demos (no MLflow, no API)
+
+| File | Shows | Result |
+|---|---|---|
+| `mldemo/text_intent.py` + `data/intents.csv` | Intent classification from text. TF-IDF on words, word pairs and character n-grams (handles typos), logistic regression with class weights, macro F1. Paraphrase and negation tests | CV macro F1 0.78 on 48 hand-written messages. 6 of 7 semantic tests pass. "please don't cancel my account" is still read as *cancel*: bag-of-words misses plain negation. That failing test is why such tests exist, and why an encoder model is the next step |
+| `mldemo/agents.py` | Agent coordination without an LLM: a supervisor runs two agents in parallel. Each agent writes its own field, and a reducer merges by task ID. Retries are limited, a step limit applies, writes use an optimistic version check, and every action has an idempotency key | Re-running the same task applies nothing twice, a stale write is rejected, and repeated timeouts end in `needs_review` |
 
 ## Notes
 
-- Data licences: the California Housing census data is public domain. Breast Cancer Wisconsin, Wine and Covertype are from UCI under CC BY 4.0. Covertype is downloaded at run time and not stored in the repo.
+- Data licences: the California Housing census data is public domain. Breast Cancer Wisconsin, Wine and Covertype are from UCI under CC BY 4.0. Covertype is downloaded at run time and not stored in the repo. `data/intents.csv` was written by hand for this demo.
 - scikit-learn is pinned to 1.9.0, not 1.10.0, because Windows Smart App Control on the development PC blocks a compiled file in 1.10.0.
 - MLflow 3 saves scikit-learn models with skops, which blocks unknown types. Two types we created ourselves are trusted explicitly in `supervised.py`.
 - `models/*.joblib` are pickles. The API loads only the files this pipeline wrote. Never load one that a user uploads.
