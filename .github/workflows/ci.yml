@@ -1,5 +1,6 @@
-# Train, gate, package and smoke-test the house price model on every push.
-# Free GitHub-hosted runner, CPU only, no secrets.
+# On every push: data checks and tests, train all four demos, run the evals,
+# promote a model only if it beats the champion in models/, then build and
+# smoke-test the container. Free GitHub-hosted runner, CPU only, no secrets.
 name: ml-pipeline
 
 on:
@@ -7,6 +8,9 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: write        # lets the job commit a newly promoted champion
 
 jobs:
   pipeline:
@@ -25,41 +29,55 @@ jobs:
       - name: Install
         run: pip install -r requirements.txt
 
-      - name: Unit tests (data checks, gate, API)
+      - name: Data checks and tests
         run: pytest
 
-      - name: Train and quality gate
-        # Exits non-zero if the gate fails, which stops the pipeline here.
-        run: python -m hpm.train
+      - name: Train, evaluate, promote if better
+        # Exits 1 if any eval floor fails, which stops the pipeline here.
+        run: python -m mldemo.train_all
 
-      - name: Drift check (report only)
-        # Simulated shifted batch; a real pipeline would read last week's requests.
-        run: python -m hpm.drift --simulate income_shift --no-fail
+      - name: Results to the run summary
+        if: always()
+        run: |
+          echo '### Training results' >> "$GITHUB_STEP_SUMMARY"
+          python -c "import json; [print(f\"- **{r['task']}**: {r['chosen']} - {r['message']}\") for r in json.load(open('reports/summary.json'))]" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Export champion
-        run: python -m hpm.export
+      - name: Check Kubernetes files
+        run: kubectl apply --dry-run=client --validate=false -f k8s/
 
       - name: Build image
-        run: docker build -t house-price-api:${{ github.sha }} .
+        run: docker build -t ml-demos:${{ github.sha }} .
 
       - name: Smoke-test the container
         run: |
-          docker run -d --name api -p 8000:8000 house-price-api:${{ github.sha }}
+          docker run -d --name api -p 8000:8000 ml-demos:${{ github.sha }}
           for i in $(seq 1 30); do curl -sf localhost:8000/health && break; sleep 1; done
           curl -sf localhost:8000/health
-          curl -sf -X POST localhost:8000/predict -H 'content-type: application/json' \
-            -d '{"houses":[{"median_income":8.3,"house_age":41,"avg_rooms":6.98,"avg_bedrooms":1.02,"population":322,"avg_occupancy":2.56,"latitude":37.88,"longitude":-122.23}]}'
-          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:8000/predict \
-            -H 'content-type: application/json' -d '{"houses":[{"median_income":8.3}]}')
-          test "$code" = "422"
+          curl -sf -X POST localhost:8000/predict/house -H 'content-type: application/json' \
+            -d '{"median_income":8.3,"house_age":41,"avg_rooms":6.98,"avg_bedrooms":1.02,"population":322,"avg_occupancy":2.56,"latitude":37.88,"longitude":-122.23}'
+          curl -sf -X POST localhost:8000/rl/episode -H 'content-type: application/json' -d '{"slippery":false}'
 
-      - name: Keep the model, MLflow runs and reports
+      - name: Commit a promoted champion
+        # Only on main, and only if models/ changed. Pushes made with the
+        # built-in GITHUB_TOKEN do not start another run, so there is no loop.
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          if [ -n "$(git status --porcelain models/)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add models/
+            git commit -m "Promote better model(s) from run ${{ github.run_id }}"
+            git push
+          else
+            echo "No model beat its champion: models/ unchanged."
+          fi
+
+      - name: Keep MLflow runs and reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: model-and-runs
+          name: mlflow-and-reports
           path: |
-            model/
             mlflow.db
             mlruns/
             reports/
