@@ -1,5 +1,7 @@
 """API tests run against the committed champions in models/."""
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -24,6 +26,14 @@ def test_page_and_models(client):
     assert "Machine learning demos" in client.get("/").text
     assert set(client.get("/models").json()) == {"regression", "classification",
                                                  "clustering", "reinforcement"}
+
+
+def test_house_requests_are_logged(client, tmp_path, monkeypatch):
+    from mldemo import api
+    monkeypatch.setattr(api, "LOG_DIR", tmp_path)
+    client.post("/predict/house", json=HOUSE)
+    line = json.loads((tmp_path / "requests.jsonl").read_text().splitlines()[0])
+    assert line["features"]["median_income"] == 8.3 and line["prediction"] > 0
 
 
 def test_house_price(client):

@@ -6,6 +6,7 @@ GET  /                      demo page
 GET  /health                which champions are loaded (used by Docker and Kubernetes probes)
 GET  /models                champion scores from models/champions.json
 GET  /examples/{task}       a real row to try (tumour or wine)
+GET  /drift                 latest drift report page (Evidently)
 POST /predict/house         regression
 POST /predict/tumour        classification
 POST /predict/wine          clustering
@@ -14,6 +15,7 @@ POST /rl/episode            run the learned agent once on the grid
 
 import json
 import os
+import threading
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -29,7 +31,23 @@ from mldemo import reinforcement as rl
 
 MODELS = Path(os.environ.get("MLDEMO_MODELS_DIR", Path(__file__).parent.parent / "models"))
 PAGE = Path(__file__).parent.parent / "static" / "index.html"
+# Every house request is appended here for drift monitoring (mldemo.drift).
+# Docker and Kubernetes point this at /tmp, the only writable place there.
+LOG_DIR = Path(os.environ.get("MLDEMO_LOG_DIR", Path(__file__).parent.parent / "logs"))
+DRIFT_REPORT = Path(__file__).parent.parent / "reports" / "drift_report.html"
+_log_lock = threading.Lock()
 state = {}
+
+
+def log_request(features, prediction):
+    """Append one JSON line. A logging problem must never fail a prediction."""
+    try:
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        line = json.dumps({"ts": time.time(), "features": features, "prediction": prediction})
+        with _log_lock, open(LOG_DIR / "requests.jsonl", "a") as f:
+            f.write(line + "\n")
+    except OSError as e:
+        print(f"request log failed: {e}", flush=True)
 
 
 @asynccontextmanager
@@ -92,6 +110,14 @@ def page():
     return FileResponse(PAGE)
 
 
+@app.get("/drift")
+def drift_report():
+    """The latest Evidently report, written by `python -m mldemo.drift`."""
+    if not DRIFT_REPORT.exists():
+        raise HTTPException(404, "no drift report yet: run python -m mldemo.drift")
+    return FileResponse(DRIFT_REPORT)
+
+
 @app.get("/health")
 def health():
     loaded = [t for t in ("regression", "classification", "clustering", "reinforcement")
@@ -125,6 +151,7 @@ def example(task: str, seed: int = 0):
 def predict_house(h: House):
     model = need("regression")
     price = float(np.clip(model.predict(pd.DataFrame([h.model_dump()]))[0], 0, 5.0))
+    log_request(h.model_dump(), price)
     return {"price_usd": round(price * 100_000), "model": state["meta"]["regression"]["algorithm"],
             "note": "training prices are capped at $500,000" if price >= 4.9 else None}
 

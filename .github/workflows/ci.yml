@@ -100,6 +100,22 @@ jobs:
             -d '{"median_income":8.3,"house_age":41,"avg_rooms":6.98,"avg_bedrooms":1.02,"population":322,"avg_occupancy":2.56,"latitude":37.88,"longitude":-122.23}'
           curl -sf -X POST localhost:8000/rl/episode -H 'content-type: application/json' -d '{"slippery":false}'
 
+      - name: Drift report (Evidently, simulated traffic)
+        # Real traffic is logged by the API; CI has none, so it simulates a batch.
+        run: python -m mldemo.drift --simulate income_up
+
+      - name: Deploy to a temporary kind cluster with a rolling update
+        # The cluster lives only inside this job: nothing outside GitHub is touched.
+        # kind is downloaded from its official release and checked by SHA-256.
+        run: |
+          curl -sSLo kind https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64
+          echo "aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d  kind" | sha256sum -c -
+          chmod +x kind && sudo mv kind /usr/local/bin/kind
+          bash scripts/deploy-kind.sh      # first release
+          bash scripts/deploy-kind.sh      # second release: a real rolling update
+          test "$(kubectl --context kind-ml-demos rollout history deployment/ml-demos | grep -cE '^[0-9]+')" -ge 2
+          kubectl --context kind-ml-demos get pods -o wide
+
       - name: Keep MLflow runs and reports
         if: always()
         uses: actions/upload-artifact@v4

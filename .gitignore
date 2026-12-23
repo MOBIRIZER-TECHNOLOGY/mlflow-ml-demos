@@ -5,3 +5,4 @@ data/raw/
 mlruns/
 mlflow.db
 reports/
+logs/

@@ -3,6 +3,8 @@
 FROM python:3.13-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+# Request log for drift monitoring: /tmp is writable even with a read-only root.
+ENV MLDEMO_LOG_DIR=/tmp/mldemo-logs
 WORKDIR /app
 
 COPY requirements-serve.txt .

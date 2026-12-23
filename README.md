@@ -23,8 +23,9 @@ py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5000
 # runs, metrics, plots, registry: http://localhost:5000
 
-.\.venv\Scripts\python.exe -m mldemo.drift --simulate income_up   # 1 feature drifted -> investigate
-.\.venv\Scripts\python.exe -m mldemo.drift --simulate move_south  # 2 features -> retrain
+.\.venv\Scripts\python.exe -m mldemo.drift --send 600 --shift income_up   # send traffic to the running API
+.\.venv\Scripts\python.exe -m mldemo.drift                               # Evidently report from logged requests
+# report page: http://localhost:8000/drift   (no traffic yet? use --simulate income_up)
 .\.venv\Scripts\python.exe -m mldemo.heavy                  # heavy-data timing, all four kinds (~3 min)
 .\.venv\Scripts\python.exe -m mldemo.text_intent            # text intents + semantic tests
 .\.venv\Scripts\python.exe -m mldemo.agents                 # agent coordination patterns
@@ -36,10 +37,9 @@ Docker and Kubernetes:
 docker build -t ml-demos:local .
 docker run --rm -p 8000:8000 ml-demos:local
 
-kind create cluster --name ml-demos
-kind load docker-image ml-demos:local --name ml-demos
-kubectl --context kind-ml-demos apply -f k8s/
+bash scripts/deploy-kind.sh          # build, load into kind, rolling update, smoke test (one command)
 kubectl --context kind-ml-demos port-forward service/ml-demos 8080:80   # http://localhost:8080
+kubectl --context kind-ml-demos rollout undo deployment/ml-demos        # roll back one release
 kind delete cluster --name ml-demos                                     # when done
 ```
 
@@ -63,7 +63,8 @@ data -> clean -> split 80/20 -> cross-validate candidates -> refit best -> test 
 | `mldemo/tracking.py` | MLflow, eval floors, promote-only-if-better, model registry |
 | `mldemo/train_all.py` | Runs all four. Exits 1 if any eval fails |
 | `mldemo/api.py`, `static/index.html` | API and the one demo page |
-| `mldemo/drift.py` | Input drift check: KS test per feature, alert vs retrain |
+| `mldemo/drift.py` | Drift monitoring with Evidently: logged API requests vs training data, column by column, an HTML report, alert vs retrain |
+| `scripts/deploy-kind.sh` | One-command deploy to kind with a rolling update and a smoke test |
 | `mldemo/heavy.py` | Heavy-data timing for all four kinds of learning (local only) |
 | `k8s/` | Deployment (2 replicas, probes, limits, rolling update) and Service |
 | `.github/workflows/ci.yml` | The pipeline |
@@ -91,7 +92,9 @@ Each demo has floors in `mldemo/config.py`, for example recall ≥ 0.92 and ROC-
 5. **Model evaluation:** `train_all` trains all four demos, logs them to MLflow, enforces the eval floors and promotes only a better model. The results go into the run summary.
 6. Docker build, then a **Trivy** scan of the image (OS and Python packages, secrets) and of the Dockerfile and Kubernetes files (misconfigurations). The run fails on HIGH or CRITICAL issues that have a fix.
 7. Container smoke test.
-8. `promote` job: commits new champions (on `main` only).
+8. **Drift report** with Evidently on a simulated shifted batch, uploaded with the run.
+9. **Deploy to a temporary kind cluster** inside the job, done twice so the second release is a real rolling update. kind is downloaded from its official release and checked by SHA-256. The cluster disappears with the job. GitHub never reaches the laptop: that would need a self-hosted runner, which outsiders' pull requests could misuse on a public repo.
+10. `promote` job: commits new champions (on `main` only).
 
 The MLflow database and runs are uploaded as a build artifact. Every tool is free, open source and needs no account or secret. SonarQube is not included, because SonarCloud needs an account.
 
@@ -113,7 +116,11 @@ The MLflow database and runs are uploaded as a build artifact. Every tool is fre
 - Reproducible: fixed seeds, pinned versions, and the git commit and cleaning report logged with each run.
 - The API validates input: out-of-range or unknown fields get a 422 error, not a wrong answer. Each request is logged with its latency, and `/health` drives the Docker and Kubernetes probes.
 - The image is small and has no MLflow inside. It runs as a non-root user. Kubernetes uses 2 replicas, resource limits and rolling updates. A deleted pod was replaced in about 12 seconds on kind.
-- Rollback: the previous champion is a registry version and a git commit, so rolling back is a `git revert` of the promotion commit.
+- Rollback: the previous champion is a registry version and a git commit, so rolling back a model is a `git revert` of the promotion commit. Rolling back a release is `kubectl rollout undo`.
+- Drift monitoring: the API appends every house-price request to `logs/requests.jsonl` (kept out of git, and in `/tmp` inside containers). Evidently compares those requests with the training rows column by column, with a normalised Wasserstein distance (drift if ≥ 0.1), and writes a report served at `/drift`.
+  - One drifted column means a person investigates. Two or more mean retrain, and the retrained model must still pass the evals and beat the champion.
+  - No verdict is given below 500 requests: on 50–200 requests, random noise alone flagged 3–6 columns in our tests.
+  - Checked end to end: 600 shifted requests sent to the API flagged only `median_income`, with the action "investigate".
 
 ## Heavy data: how training scales, for every kind of learning
 
@@ -194,5 +201,6 @@ What it shows:
 
 - Data licences: the California Housing census data is public domain. Breast Cancer Wisconsin, Wine and Covertype are from UCI under CC BY 4.0. Covertype is downloaded at run time and not stored in the repo. `data/intents.csv` was written by hand for this demo.
 - scikit-learn is pinned to 1.9.0, not 1.10.0, because Windows Smart App Control on the development PC blocks a compiled file in 1.10.0.
+- pandas is pinned to 2.3.3, not 3.x, because Evidently 0.7.23 still calls a pandas function that pandas 3.0 removed.
 - MLflow 3 saves scikit-learn models with skops, which blocks unknown types. Two types we created ourselves are trusted explicitly in `supervised.py`.
 - `models/*.joblib` are pickles. The API loads only the files this pipeline wrote. Never load one that a user uploads.

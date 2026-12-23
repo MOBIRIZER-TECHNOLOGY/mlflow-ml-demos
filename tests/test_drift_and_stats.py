@@ -1,24 +1,25 @@
 import numpy as np
-from sklearn.model_selection import train_test_split
 
-from mldemo import config, datasets, drift, evaluation
-
-
-def split():
-    X, _, _ = datasets.housing()
-    return train_test_split(X, test_size=config.TEST_SIZE, random_state=config.SEED)
+from mldemo import drift, evaluation
 
 
 def test_no_drift_on_held_out_rows():
-    train, test = split()
-    assert drift.check(train, test)["action"] == "none"
+    ref, test = drift.reference()
+    assert drift.check(ref, test)["action"] == "none"
 
 
-def test_income_shift_is_an_alert_and_region_move_a_retrain():
-    train, test = split()
-    shifted = test.assign(median_income=test["median_income"] * 1.3)
-    assert drift.check(train, shifted) == {"drifted": {"median_income": 0.223}, "action": "investigate"}
-    assert drift.check(train, test[test["latitude"] < 34.5])["action"] == "retrain"
+def test_income_shift_is_an_alert_and_region_move_a_retrain(tmp_path):
+    ref, test = drift.reference()
+    alert = drift.check(ref, drift.shifted(test, "income_up"), tmp_path / "r.html")
+    assert list(alert["drifted"]) == ["median_income"] and alert["action"] == "investigate"
+    assert (tmp_path / "r.html").stat().st_size > 10_000          # the HTML report page
+    assert drift.check(ref, drift.shifted(test, "move_south"))["action"] == "retrain"
+
+
+def test_small_batches_get_no_verdict():
+    ref, test = drift.reference()
+    out = drift.check(ref, test.head(100))
+    assert out["action"].startswith("wait")      # noise alone flags columns at this size
 
 
 def test_compare_classifiers_spots_a_real_gain_and_a_tie():
