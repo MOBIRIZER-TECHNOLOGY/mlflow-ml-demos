@@ -15,7 +15,7 @@ Small, readable demos of the three kinds of machine learning, each with evals. E
 py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 
-.\.venv\Scripts\python.exe -m pytest                        # 22 tests, about 35 s
+.\.venv\Scripts\python.exe -m pytest                        # 25 tests, about 40 s
 .\.venv\Scripts\python.exe -m mldemo.train_all              # train, eval, promote if better (~40 s)
 .\.venv\Scripts\python.exe -m uvicorn mldemo.api:app --port 8000
 # demo page: http://localhost:8000     API docs: http://localhost:8000/docs
@@ -23,6 +23,8 @@ py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5000
 # runs, metrics, plots, registry: http://localhost:5000
 
+.\.venv\Scripts\python.exe -m mldemo.drift --simulate income_up   # 1 feature drifted -> investigate
+.\.venv\Scripts\python.exe -m mldemo.drift --simulate move_south  # 2 features -> retrain
 .\.venv\Scripts\python.exe -m mldemo.heavy                  # heavy-data comparison (~2 min)
 ```
 
@@ -59,6 +61,7 @@ data -> clean -> split 80/20 -> cross-validate candidates -> refit best -> test 
 | `mldemo/tracking.py` | MLflow, eval floors, promote-only-if-better, model registry |
 | `mldemo/train_all.py` | Runs all four. Exits 1 if any eval fails |
 | `mldemo/api.py`, `static/index.html` | API and the one demo page |
+| `mldemo/drift.py` | Input drift check: KS test per feature, alert vs retrain |
 | `mldemo/heavy.py` | Heavy-data scaling experiment (local only) |
 | `k8s/` | Deployment (2 replicas, probes, limits, rolling update) and Service |
 | `.github/workflows/ci.yml` | The pipeline |
@@ -66,6 +69,7 @@ data -> clean -> split 80/20 -> cross-validate candidates -> refit best -> test 
 ### Which metric, and why
 
 - **Regression:** RMSE is the typical error in dollars and punishes big misses. MAE is easier to explain. R² compares against predicting the mean. RMSE decides promotion.
+- **Is the winner really better?** The classification demo runs McNemar's test and a paired bootstrap against the runner-up on the same test rows. Logistic regression vs random forest: McNemar p = 1.0, 95% interval for the F1 difference [−0.05, +0.05]. The gap is noise, so the simpler, explainable model wins.
 - **Classification:** missing a cancer is the costly mistake, so **recall** has a floor. Precision measures false alarms. F1 balances the two and decides promotion. ROC-AUC measures ranking. Accuracy alone misleads when classes are unbalanced.
 - **Clustering:** there are no labels, so silhouette (cohesion vs separation), Davies-Bouldin (lower is better) and stability (ARI between refits on 80% samples). ARI against the hidden variety is a check a real project rarely has.
 - **Reinforcement learning:** average reward, success rate and steps, always next to a random policy.

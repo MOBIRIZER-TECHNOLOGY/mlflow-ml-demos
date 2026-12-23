@@ -63,3 +63,25 @@ def confusion(y, pred, labels, title):
     ax.set_title(title)
     fig.tight_layout()
     return fig
+
+
+def compare_classifiers(y, pred_a, pred_b, runs=1000, seed=0):
+    """Is model A really better than model B on the same test rows?
+
+    McNemar's test looks only at rows where exactly one model is right.
+    The paired bootstrap resamples test rows and gives a 95% interval for
+    the F1 difference. If the interval includes 0, the gain may be noise.
+    """
+    from scipy.stats import binomtest
+
+    y, a, b = map(np.asarray, (y, pred_a, pred_b))
+    only_a = int(((a == y) & (b != y)).sum())
+    only_b = int(((a != y) & (b == y)).sum())
+    p = binomtest(only_a, only_a + only_b).pvalue if only_a + only_b else 1.0
+    rng = np.random.default_rng(seed)
+    diffs = []
+    for _ in range(runs):
+        i = rng.integers(0, len(y), len(y))
+        diffs.append(m.f1_score(y[i], a[i]) - m.f1_score(y[i], b[i]))
+    lo, hi = np.percentile(diffs, [2.5, 97.5])
+    return {"mcnemar_p": float(p), "f1_diff_ci_low": float(lo), "f1_diff_ci_high": float(hi)}

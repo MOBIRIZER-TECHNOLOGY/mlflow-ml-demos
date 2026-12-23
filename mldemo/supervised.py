@@ -110,6 +110,11 @@ def train_classification():
         model = clone(CLASSIFIERS[best]).fit(X_tr, y_tr)
         pred, proba = model.predict(X_te), model.predict_proba(X_te)[:, 1]
         metrics = evaluation.classification(y_te, pred, proba)
+        # Statistical check against the runner-up, on the same test rows.
+        runner_up = sorted((n for n in cv if n not in (best, "baseline_majority")), key=cv.get)[-1]
+        other = clone(CLASSIFIERS[runner_up]).fit(X_tr, y_tr).predict(X_te)
+        mlflow.log_metrics({f"vs_runner_up_{k}": v for k, v in
+                            evaluation.compare_classifiers(y_te, pred, other).items()})
         fig = evaluation.confusion(y_te, pred, ["benign", "malignant"], f"{best}: test rows")
         mlflow.log_figure(fig, "plots/confusion_matrix.png")
         plt.close(fig)
