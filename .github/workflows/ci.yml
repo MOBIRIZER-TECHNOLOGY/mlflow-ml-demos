@@ -68,15 +68,28 @@ jobs:
           echo '### Training results' >> "$GITHUB_STEP_SUMMARY"
           python -c "import json; [print(f\"- **{r['task']}**: {r['chosen']} - {r['message']}\") for r in json.load(open('reports/summary.json'))]" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Keep the models for the promote job
+        uses: actions/upload-artifact@v4
+        with:
+          name: models
+          path: models/
+
       - name: Build image
         run: docker build -t ml-demos:${{ github.sha }} .
 
       - name: Scan image, Dockerfile and Kubernetes files (Trivy)
+        # Trivy is pinned by digest and gets no Docker socket: it scans a saved
+        # copy of the image and read-only copies of the Dockerfile and k8s/.
+        # The models were handed on above, before any third-party tool runs.
         # Fails on HIGH or CRITICAL issues that have a fix available.
+        env:
+          TRIVY: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
         run: |
-          trivy="docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v $PWD:/src:ro aquasec/trivy:0.77.0"
-          $trivy image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed --scanners vuln,secret ml-demos:${{ github.sha }}
-          $trivy config --exit-code 1 --severity HIGH,CRITICAL /src
+          docker save ml-demos:${{ github.sha }} -o "$RUNNER_TEMP/image.tar"
+          docker run --rm -v "$RUNNER_TEMP/image.tar:/image.tar:ro" "$TRIVY" image --input /image.tar \
+            --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed --scanners vuln,secret
+          docker run --rm -v "$PWD/Dockerfile:/src/Dockerfile:ro" -v "$PWD/k8s:/src/k8s:ro" "$TRIVY" config \
+            --exit-code 1 --severity HIGH,CRITICAL /src
 
       - name: Smoke-test the container
         run: |
@@ -86,12 +99,6 @@ jobs:
           curl -sf -X POST localhost:8000/predict/house -H 'content-type: application/json' \
             -d '{"median_income":8.3,"house_age":41,"avg_rooms":6.98,"avg_bedrooms":1.02,"population":322,"avg_occupancy":2.56,"latitude":37.88,"longitude":-122.23}'
           curl -sf -X POST localhost:8000/rl/episode -H 'content-type: application/json' -d '{"slippery":false}'
-
-      - name: Keep the models for the promote job
-        uses: actions/upload-artifact@v4
-        with:
-          name: models
-          path: models/
 
       - name: Keep MLflow runs and reports
         if: always()
