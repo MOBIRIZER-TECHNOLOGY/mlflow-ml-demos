@@ -15,7 +15,7 @@ Small, readable demos of the three kinds of machine learning, each with evals. E
 py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 
-.\.venv\Scripts\python.exe -m pytest                        # 20 tests, about 30 s
+.\.venv\Scripts\python.exe -m pytest                        # 22 tests, about 35 s
 .\.venv\Scripts\python.exe -m mldemo.train_all              # train, eval, promote if better (~40 s)
 .\.venv\Scripts\python.exe -m uvicorn mldemo.api:app --port 8000
 # demo page: http://localhost:8000     API docs: http://localhost:8000/docs
@@ -81,7 +81,7 @@ Each demo has floors in `mldemo/config.py`, for example recall ≥ 0.92 and ROC-
 1. Pull-request guard on `models/`.
 2. `pytest`: data validation, cleaning, evals and promotion logic, RL, API.
 3. `train_all`: train all four, log to MLflow, run evals, promote if better. The results go into the run summary.
-4. Kubernetes files check, Docker build, container smoke test.
+4. Docker build, container smoke test. The Kubernetes files are checked by a test in step 2; the real deployment was run on kind.
 5. `promote` job: commits new champions (on `main` only).
 
 The MLflow database and runs are uploaded as a build artifact.

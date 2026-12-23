@@ -27,8 +27,12 @@ jobs:
       - name: Pull requests may not change models/
         # Champions are pickles; only the promote job on main writes them.
         if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          if git diff --name-only origin/${{ github.base_ref }}...HEAD | grep -q '^models/'; then
+          set -euo pipefail
+          changed=$(git diff --no-renames --name-only "origin/$BASE_REF...HEAD" -- models)
+          if [ -n "$changed" ]; then
             echo "::error::models/ is written only by the pipeline's promote job"; exit 1
           fi
 
@@ -40,7 +44,7 @@ jobs:
       - name: Install
         run: pip install -r requirements.txt
 
-      - name: Data checks and tests
+      - name: Data checks and tests (incl. Kubernetes files)
         run: pytest
 
       - name: Train, evaluate, promote if better
@@ -52,9 +56,6 @@ jobs:
         run: |
           echo '### Training results' >> "$GITHUB_STEP_SUMMARY"
           python -c "import json; [print(f\"- **{r['task']}**: {r['chosen']} - {r['message']}\") for r in json.load(open('reports/summary.json'))]" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Check Kubernetes files
-        run: kubectl apply --dry-run=client --validate=false -f k8s/
 
       - name: Build image
         run: docker build -t ml-demos:${{ github.sha }} .
