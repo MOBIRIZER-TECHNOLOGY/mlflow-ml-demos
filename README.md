@@ -1,105 +1,127 @@
-# House price MLOps demo
+# ML demos: supervised, unsupervised and reinforcement learning with MLflow
 
-An end-to-end machine learning pipeline on real data. It compares eight classic models against a baseline, tracks every run in MLflow, promotes a model only when it passes a quality gate, serves the model with FastAPI in Docker, checks for data drift and rolls back with one command. GitHub Actions runs the pipeline on every push. Everything runs on a CPU, for free, with no API keys.
+Small, readable demos of the three kinds of machine learning, each with evals. Everything is tracked in MLflow and served by one FastAPI app with a demo page. It runs in Docker and on Kubernetes (kind), and GitHub Actions promotes a new model only when it beats the current one. CPU only. No paid service, no API key.
 
-```
-data/  ->  train (CV, 9 candidates)  ->  quality gate  ->  MLflow registry (@champion)
-                                                                   |
-                       drift check  <-  FastAPI in Docker  <-  export model/
-```
+| Demo | Kind | Data | Models compared | Champion (test set) |
+|---|---|---|---|---|
+| House price | Supervised · regression | California Housing, 20,640 rows | mean baseline, **linear regression**, gradient boosting | gradient boosting: R² 0.843, RMSE 0.454 ($45k). Linear regression: R² 0.576 |
+| Tumour | Supervised · classification | Breast Cancer Wisconsin, 569 rows | majority baseline, **logistic regression**, random forest | logistic regression: recall 0.952, F1 0.964, ROC-AUC 0.995 |
+| Wine groups | Unsupervised · clustering | Wine, 178 rows (labels hidden) | K-means, k = 2..6 | k = 3: silhouette 0.285, stability ARI 0.979, ARI vs hidden labels 0.897 |
+| Grid agent | Reinforcement learning | 5×5 slippery grid | Q-learning vs random policy | success 92% (random: 4%), average reward +0.8 (random: −32.8) |
 
-## Data
-
-[California Housing](data/README.md): 20,640 census block groups from the 1990 U.S. Census (Pace & Barry, 1997), public domain. There are 8 features: income, house age, rooms, bedrooms, population, occupancy, latitude and longitude. The target is median house value in $100,000s, capped at $500,000. The data is split 80/20 with a fixed seed: 16,512 training rows and 4,128 test rows.
-
-## Models
-
-All candidates are compared by 5-fold cross-validated RMSE on the training rows only.
-
-| Model | Why it is here | CV RMSE | CV R² |
-|---|---|---|---|
-| Mean baseline | Predicts the average price. Any real model must beat it | 1.156 | 0.00 |
-| Linear regression | Simple and interpretable | 0.721 | 0.61 |
-| Ridge (L2) | Shrinks coefficients of correlated features (rooms vs bedrooms) | 0.721 | 0.61 |
-| Lasso (L1) | Can drop weak features entirely | 0.724 | 0.61 |
-| Elastic Net | A mix of L1 and L2 | 0.722 | 0.61 |
-| K-nearest neighbours | Similar blocks have similar prices: captures location | 0.636 | 0.70 |
-| Decision tree | Non-linear and explainable, but high variance | 0.623 | 0.71 |
-| Random forest | Averages many trees to cut variance | 0.513 | 0.80 |
-| **Histogram gradient boosting** | Each tree fixes the last one's errors. Fast on 16k rows | **0.463** | **0.84** |
-
-The winner is refit on all training rows and scored **once** on the test rows: **RMSE 0.459 (about $46k), R² 0.839**, 60% lower error than the baseline. Linear models plateau at R² 0.61 because price depends on location in ways a straight line in latitude and longitude cannot capture.
-
-## Quality gate
-
-`hpm/registry.py` registers a model only when all three checks pass:
-
-1. Test R² ≥ 0.75.
-2. Test RMSE at least 30% below the mean baseline.
-3. Not more than 2% worse than the current champion. The 2% allowance stops noise from blocking a retrain.
-
-If the gate passes, the new version gets the `champion` alias and the old one keeps `previous`. MLflow 3 deprecates stages, so aliases are used instead. If the gate fails, nothing is registered and `python -m hpm.train` exits 1, which stops CI.
-
-## Run it (Windows PowerShell)
+## Run it
 
 ```powershell
 py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-$env:MLFLOW_DISABLE_AGENT_HINT = "1"
 
-.\.venv\Scripts\python.exe -m pytest                       # 21 tests, about 1 minute
-.\.venv\Scripts\python.exe -m hpm.train                    # all models, about 25 s
-.\.venv\Scripts\python.exe -m hpm.train --only ridge       # gate fails, exit 1
-.\.venv\Scripts\python.exe -m hpm.export                   # champion -> model/
-.\.venv\Scripts\python.exe -m uvicorn hpm.api:app --port 8000
-# open http://localhost:8000/docs to try /predict
+.\.venv\Scripts\python.exe -m pytest                        # 20 tests, about 30 s
+.\.venv\Scripts\python.exe -m mldemo.train_all              # train, eval, promote if better (~40 s)
+.\.venv\Scripts\python.exe -m uvicorn mldemo.api:app --port 8000
+# demo page: http://localhost:8000     API docs: http://localhost:8000/docs
 
 .\.venv\Scripts\python.exe -m mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5000
-# open http://localhost:5000: runs, plots, registry and aliases
+# runs, metrics, plots, registry: http://localhost:5000
 
-.\.venv\Scripts\python.exe -m hpm.drift --simulate income_shift   # 1 feature -> investigate
-.\.venv\Scripts\python.exe -m hpm.drift --simulate new_region     # 3 features -> retrain
-.\.venv\Scripts\python.exe -m hpm.registry show
-.\.venv\Scripts\python.exe -m hpm.registry rollback               # champion <- previous
+.\.venv\Scripts\python.exe -m mldemo.heavy                  # heavy-data comparison (~2 min)
+```
 
-docker build -t house-price-api .
-docker run --rm -p 8000:8000 house-price-api
+Docker and Kubernetes:
+
+```powershell
+docker build -t ml-demos:local .
+docker run --rm -p 8000:8000 ml-demos:local
+
+kind create cluster --name ml-demos
+kind load docker-image ml-demos:local --name ml-demos
+kubectl --context kind-ml-demos apply -f k8s/
+kubectl --context kind-ml-demos port-forward service/ml-demos 8080:80   # http://localhost:8080
+kind delete cluster --name ml-demos                                     # when done
 ```
 
 On Linux or macOS, use `.venv/bin/python` instead of `.\.venv\Scripts\python.exe`.
 
-## Project layout
+## How it works
+
+```
+data -> clean -> split 80/20 -> cross-validate candidates -> refit best -> test once
+     -> evals (floors) -> better than champion? -> models/ + MLflow registry alias "champion"
+     -> FastAPI + demo page -> Docker -> Kubernetes
+```
 
 | File | Job |
 |---|---|
-| `hpm/config.py` | Paths, seed, gate and drift thresholds |
-| `hpm/data.py` | Load, validate ranges and missing values, fixed split, data hash |
-| `hpm/models.py` | The 9 candidates and the settings worth logging |
-| `hpm/train.py` | Cross-validation, MLflow logging (params, metrics, plots, dataset, model) |
-| `hpm/registry.py` | Quality gate, `champion`/`previous` aliases, rollback |
-| `hpm/export.py` | Copies the champion to `model/` with `metadata.json` (version, run, data hash, commit) |
-| `hpm/api.py` | FastAPI: `/health`, `/predict`, input checks, 503 when no model is loaded |
-| `hpm/drift.py` | Per-feature Kolmogorov-Smirnov test, alert vs retrain advice |
-| `Dockerfile` | Slim, non-root image with health check. No MLflow inside |
-| `.github/workflows/ci.yml` | Test → train + gate → drift → export → build → smoke-test the container |
+| `mldemo/datasets.py` | Loads the data and runs basic cleaning with a report: wrong types, duplicates, out-of-range rows, missing values |
+| `mldemo/evaluation.py` | Metrics for each kind of learning, and why each one is used |
+| `mldemo/supervised.py` | Regression and classification: baseline, cross-validation, test once, log, promote |
+| `mldemo/unsupervised.py` | K-means: choose k by silhouette, check stability on resamples |
+| `mldemo/reinforcement.py` | Grid world and Q-learning, compared against a random policy |
+| `mldemo/tracking.py` | MLflow, eval floors, promote-only-if-better, model registry |
+| `mldemo/train_all.py` | Runs all four. Exits 1 if any eval fails |
+| `mldemo/api.py`, `static/index.html` | API and the one demo page |
+| `mldemo/heavy.py` | Heavy-data scaling experiment (local only) |
+| `k8s/` | Deployment (2 replicas, probes, limits, rolling update) and Service |
+| `.github/workflows/ci.yml` | The pipeline |
 
-## Five-minute interview walk-through
+### Which metric, and why
 
-**1. Problem and data (30 s).** "I predict California house prices from census data: 20,000 rows and 8 features. I chose it because it's public, large enough for cross-validation, and has real problems: a capped target and strong location effects."
+- **Regression:** RMSE is the typical error in dollars and punishes big misses. MAE is easier to explain. R² compares against predicting the mean. RMSE decides promotion.
+- **Classification:** missing a cancer is the costly mistake, so **recall** has a floor. Precision measures false alarms. F1 balances the two and decides promotion. ROC-AUC measures ranking. Accuracy alone misleads when classes are unbalanced.
+- **Clustering:** there are no labels, so silhouette (cohesion vs separation), Davies-Bouldin (lower is better) and stability (ARI between refits on 80% samples). ARI against the hidden variety is a check a real project rarely has.
+- **Reinforcement learning:** average reward, success rate and steps, always next to a random policy.
 
-**2. Model choice (60 s).** Show the table above or the `cv_comparison.png` plot in MLflow. "I start from a mean baseline so every number has a reference. The linear models all land at R² 0.61, so regularisation doesn't help: the problem is non-linearity, not overfitting. KNN and a single tree capture location but have high variance. The forest reduces variance, and gradient boosting wins at 0.84. I choose by cross-validation and touch the test set once, so the test score isn't inflated by selection."
+### Evals and promotion
 
-**3. MLflow (60 s).** Open the UI. "Each run logs parameters, CV metrics, plots, the dataset with its hash, and the git commit, so I can trace any prediction back to its code and data. The model is logged with a signature and an input example. One detail: MLflow 3 saves sklearn models with skops, which blocks unknown types. I explicitly trust the one boosting type I created myself instead of switching the check off."
+Each demo has floors in `mldemo/config.py`, for example recall ≥ 0.92 and ROC-AUC ≥ 0.97. A failed floor fails the run. A model that passes must also beat the champion's score in `models/champions.json` by a minimum useful gain (for example RMSE 0.005, about $500). Otherwise the old model stays, and the log says "kept current champion". A promoted model is written to `models/` and registered in the MLflow model registry with the alias `champion`.
 
-**4. Gate, registry, rollback (60 s).** Run `hpm.train --only ridge` to show a failed gate. Then run `hpm.registry rollback`. "Only a passing model gets registered. The API serves whatever holds the `champion` alias, so promotion and rollback are alias moves, with no retraining and nothing deleted."
+**Why the champion lives in git:** GitHub's runners start empty on every run. The job needs the current scores somewhere it can read without a server or secrets, and the repository is that place. The pipeline job has read-only access. A separate small `promote` job, which runs no project code, commits `models/` back to `main` only when it changed. Pull requests that touch `models/` fail, because those files are pickles and only the pipeline may write them.
 
-**5. Serving and CI (60 s).** Show `/docs`. "Pydantic rejects out-of-range or unknown fields with a 422, so a typo like latitude 340 never reaches the model. The image doesn't contain MLflow, only scikit-learn and FastAPI, and runs as a non-root user. GitHub Actions runs the whole chain on every push, and a failed gate fails the build."
+### The pipeline (GitHub Actions)
 
-**6. Drift (30 s).** Run both drift simulations. "With thousands of rows almost any shift is statistically significant, so I flag a feature only when the KS gap is also at least 0.10. One drifted feature is an alert for a human. Several mean retrain, and the retrained model still has to pass the gate."
+1. Pull-request guard on `models/`.
+2. `pytest`: data validation, cleaning, evals and promotion logic, RL, API.
+3. `train_all`: train all four, log to MLflow, run evals, promote if better. The results go into the run summary.
+4. Kubernetes files check, Docker build, container smoke test.
+5. `promote` job: commits new champions (on `main` only).
 
-**Trade-offs to raise yourself:** the target is capped at $500k, so the API marks `at_cap`. The data is from 1990, so drift is guaranteed in real use. The drift check sees inputs only: real monitoring also needs delayed labels to track actual error. Hyperparameters are hand-set here, and a next step is a small search logged as nested runs.
+The MLflow database and runs are uploaded as a build artifact.
+
+## Production basics shown
+
+- Data checks before training, with a cleaning report. The run fails if cleaning drops more than 10% of rows.
+- No leakage: domain rules are applied before the split, while imputation and scaling are fitted on training rows only, inside the pipeline.
+- The test set is used once. Models are chosen by cross-validation.
+- Reproducible: fixed seeds, pinned versions, and the git commit and cleaning report logged with each run.
+- The API validates input: out-of-range or unknown fields get a 422 error, not a wrong answer. Each request is logged with its latency, and `/health` drives the Docker and Kubernetes probes.
+- The image is small and has no MLflow inside. It runs as a non-root user. Kubernetes uses 2 replicas, resource limits and rolling updates. A deleted pod was replaced in about 12 seconds on kind.
+- Rollback: the previous champion is a registry version and a git commit, so rolling back is a `git revert` of the promotion commit.
+
+## Heavy data: how training scales
+
+To see behaviour beyond toy sizes, `mldemo/heavy.py` trains on **Covertype** (UCI, CC BY 4.0): 581,012 forest cells, 54 features, 7 classes, about 1,000× the tumour data. Both models are trained on 5k, 50k and all 465k training rows and scored on the same 116k test rows. Run on a 24-thread CPU with 24 GB RAM.
+
+| Data | Model | Training rows | Fit time (s) | Peak extra memory (MB) | Accuracy | Macro F1 |
+|---|---|---|---|---|---|---|
+| tumours (small) | logistic regression | 455 | 0.01 | 0.1 | 0.965 | 0.962 |
+| tumours (small) | gradient boosting | 455 | 0.16 | 3 | 0.965 | 0.962 |
+| covertype | logistic regression | 5,000 | 0.28 | 9 | 0.718 | 0.520 |
+| covertype | gradient boosting | 5,000 | 4.6 | 7 | 0.781 | 0.654 |
+| covertype | logistic regression | 50,000 | 2.5 | 38 | 0.722 | 0.527 |
+| covertype | gradient boosting | 50,000 | 10.5 | 21 | 0.850 | 0.806 |
+| covertype | logistic regression | 464,809 | 27.7 | 378 | 0.723 | 0.531 |
+| covertype | gradient boosting | 464,809 | 38.6 | 143 | 0.866 | 0.857 |
+
+What it shows:
+
+- **More data only helps a model that can use it.** Logistic regression stays at about 0.72 from 5k to 465k rows, because a linear boundary is the limit (high bias). Boosting keeps improving, from 0.78 to 0.87, with macro F1 rising from 0.65 to 0.86 as rare classes get enough examples.
+- **Cost grows roughly linearly.** Logistic regression time is about 100× for 100× the rows. Boosting bins features into histograms, so time grows slower than the data (8× for 93× the rows) and memory stays lower.
+- **On small, easy data, the simple model ties.** On the tumours, logistic regression equals boosting and trains 16× faster, so it is the better choice there.
+- **A debugging lesson.** With the default learning rate, boosting on the 5k slice scored 0.56, and its *training* accuracy fell from 0.89 to 0.64 as rounds went from 50 to 200. Falling training accuracy means the fit is diverging, not overfitting. A class with only 34 rows was the cause. A lower learning rate plus L2 regularisation fixed it.
+- Everything ran on the CPU. Beyond this size, the next steps are sampling for experiments, Parquet with only the needed columns, and Spark or GPU training.
 
 ## Notes
 
-- scikit-learn is pinned to 1.9.0 rather than 1.10.0, because Windows Smart App Control on the development PC blocks a compiled file in the 1.10.0 wheel.
-- `model/model.joblib` is a pickle. The API loads it only because our own pipeline writes it into the image. Never load one a user uploads.
+- Data licences: the California Housing census data is public domain. Breast Cancer Wisconsin, Wine and Covertype are from UCI under CC BY 4.0. Covertype is downloaded at run time and not stored in the repo.
+- scikit-learn is pinned to 1.9.0, not 1.10.0, because Windows Smart App Control on the development PC blocks a compiled file in 1.10.0.
+- MLflow 3 saves scikit-learn models with skops, which blocks unknown types. Two types we created ourselves are trusted explicitly in `supervised.py`.
+- `models/*.joblib` are pickles. The API loads only the files this pipeline wrote. Never load one that a user uploads.

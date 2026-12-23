@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write        # lets the job commit a newly promoted champion
+  contents: read         # only the small promote job below may write
 
 jobs:
   pipeline:
@@ -20,6 +20,17 @@ jobs:
       MLFLOW_DISABLE_AGENT_HINT: "1"
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Pull requests may not change models/
+        # Champions are pickles; only the promote job on main writes them.
+        if: github.event_name == 'pull_request'
+        run: |
+          if git diff --name-only origin/${{ github.base_ref }}...HEAD | grep -q '^models/'; then
+            echo "::error::models/ is written only by the pipeline's promote job"; exit 1
+          fi
 
       - uses: actions/setup-python@v5
         with:
@@ -57,20 +68,11 @@ jobs:
             -d '{"median_income":8.3,"house_age":41,"avg_rooms":6.98,"avg_bedrooms":1.02,"population":322,"avg_occupancy":2.56,"latitude":37.88,"longitude":-122.23}'
           curl -sf -X POST localhost:8000/rl/episode -H 'content-type: application/json' -d '{"slippery":false}'
 
-      - name: Commit a promoted champion
-        # Only on main, and only if models/ changed. Pushes made with the
-        # built-in GITHUB_TOKEN do not start another run, so there is no loop.
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: |
-          if [ -n "$(git status --porcelain models/)" ]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add models/
-            git commit -m "Promote better model(s) from run ${{ github.run_id }}"
-            git push
-          else
-            echo "No model beat its champion: models/ unchanged."
-          fi
+      - name: Keep the models for the promote job
+        uses: actions/upload-artifact@v4
+        with:
+          name: models
+          path: models/
 
       - name: Keep MLflow runs and reports
         if: always()
@@ -82,3 +84,30 @@ jobs:
             mlruns/
             reports/
           if-no-files-found: ignore
+
+  promote:
+    # Separate job with write access that runs no project code: it only
+    # copies models/ from the tested pipeline job and commits it if changed.
+    # Pushes made with the built-in GITHUB_TOKEN start no new run: no loop.
+    needs: pipeline
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: models
+          path: models/
+      - name: Commit a promoted champion
+        run: |
+          if [ -n "$(git status --porcelain models/)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add models/
+            git commit -m "Promote better model(s) from run ${{ github.run_id }}"
+            git push
+          else
+            echo "No model beat its champion: models/ unchanged."
+          fi
