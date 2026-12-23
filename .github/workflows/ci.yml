@@ -1,0 +1,66 @@
+# Train, gate, package and smoke-test the house price model on every push.
+# Free GitHub-hosted runner, CPU only, no secrets.
+name: ml-pipeline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      MLFLOW_DISABLE_AGENT_HINT: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install
+        run: pip install -r requirements.txt
+
+      - name: Unit tests (data checks, gate, API)
+        run: pytest
+
+      - name: Train and quality gate
+        # Exits non-zero if the gate fails, which stops the pipeline here.
+        run: python -m hpm.train
+
+      - name: Drift check (report only)
+        # Simulated shifted batch; a real pipeline would read last week's requests.
+        run: python -m hpm.drift --simulate income_shift --no-fail
+
+      - name: Export champion
+        run: python -m hpm.export
+
+      - name: Build image
+        run: docker build -t house-price-api:${{ github.sha }} .
+
+      - name: Smoke-test the container
+        run: |
+          docker run -d --name api -p 8000:8000 house-price-api:${{ github.sha }}
+          for i in $(seq 1 30); do curl -sf localhost:8000/health && break; sleep 1; done
+          curl -sf localhost:8000/health
+          curl -sf -X POST localhost:8000/predict -H 'content-type: application/json' \
+            -d '{"houses":[{"median_income":8.3,"house_age":41,"avg_rooms":6.98,"avg_bedrooms":1.02,"population":322,"avg_occupancy":2.56,"latitude":37.88,"longitude":-122.23}]}'
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:8000/predict \
+            -H 'content-type: application/json' -d '{"houses":[{"median_income":8.3}]}')
+          test "$code" = "422"
+
+      - name: Keep the model, MLflow runs and reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: model-and-runs
+          path: |
+            model/
+            mlflow.db
+            mlruns/
+            reports/
+          if-no-files-found: ignore
