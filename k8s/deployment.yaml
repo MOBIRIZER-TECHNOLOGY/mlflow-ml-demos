@@ -32,8 +32,8 @@ spec:
           volumeMounts:
             - {name: tmp, mountPath: /tmp}   # the only writable place
           resources:
-            requests: {cpu: 100m, memory: 256Mi}
-            limits: {cpu: 500m, memory: 512Mi}
+            requests: {cpu: 100m, memory: 256Mi, ephemeral-storage: 50Mi}
+            limits: {cpu: 500m, memory: 512Mi, ephemeral-storage: 200Mi}
           readinessProbe:
             httpGet: {path: /health, port: 8000}
             initialDelaySeconds: 5
@@ -43,4 +43,4 @@ spec:
             initialDelaySeconds: 15
             periodSeconds: 15
       volumes:
-        - {name: tmp, emptyDir: {}}
+        - {name: tmp, emptyDir: {sizeLimit: 100Mi}}   # request log rotates at 20 MB

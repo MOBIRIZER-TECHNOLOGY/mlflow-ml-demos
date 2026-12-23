@@ -39,13 +39,20 @@ _log_lock = threading.Lock()
 state = {}
 
 
+LOG_MAX_BYTES = 20 * 2**20   # rotate at 20 MB, keep one old file: at most ~40 MB on disk
+
+
 def log_request(features, prediction):
     """Append one JSON line. A logging problem must never fail a prediction."""
     try:
         LOG_DIR.mkdir(parents=True, exist_ok=True)
+        path = LOG_DIR / "requests.jsonl"
         line = json.dumps({"ts": time.time(), "features": features, "prediction": prediction})
-        with _log_lock, open(LOG_DIR / "requests.jsonl", "a") as f:
-            f.write(line + "\n")
+        with _log_lock:
+            if path.exists() and path.stat().st_size > LOG_MAX_BYTES:
+                path.replace(path.with_suffix(".jsonl.1"))   # overwrites the older backup
+            with open(path, "a") as f:
+                f.write(line + "\n")
     except OSError as e:
         print(f"request log failed: {e}", flush=True)
 

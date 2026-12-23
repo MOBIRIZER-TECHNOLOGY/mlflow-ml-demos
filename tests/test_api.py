@@ -36,6 +36,16 @@ def test_house_requests_are_logged(client, tmp_path, monkeypatch):
     assert line["features"]["median_income"] == 8.3 and line["prediction"] > 0
 
 
+def test_request_log_rotates(client, tmp_path, monkeypatch):
+    from mldemo import api
+    monkeypatch.setattr(api, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(api, "LOG_MAX_BYTES", 300)        # tiny limit to force a rotation
+    for _ in range(4):
+        client.post("/predict/house", json=HOUSE)
+    assert (tmp_path / "requests.jsonl.1").exists()
+    assert (tmp_path / "requests.jsonl").stat().st_size <= 300 + 400
+
+
 def test_house_price(client):
     rich = client.post("/predict/house", json=HOUSE).json()["price_usd"]
     poor = client.post("/predict/house", json={**HOUSE, "median_income": 2}).json()["price_usd"]

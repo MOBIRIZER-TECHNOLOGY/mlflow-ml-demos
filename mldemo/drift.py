@@ -79,11 +79,15 @@ def check(ref, cur, html_path=None):
     return {"rows": len(cur), "method": method, "drifted": drifted, "action": action}
 
 
-def logged_requests():
+def logged_requests(limit=50_000):
+    """The newest `limit` requests, from the current log and its one backup."""
     if not LOG.exists():
         raise SystemExit(f"no requests logged yet at {LOG}; use --simulate or --send")
-    rows = [json.loads(line)["features"] for line in LOG.read_text().splitlines() if line.strip()]
-    return pd.DataFrame(rows)
+    lines = []
+    for path in (LOG.with_suffix(".jsonl.1"), LOG):     # older file first
+        if path.exists():
+            lines += [ln for ln in path.read_text().splitlines() if ln.strip()]
+    return pd.DataFrame([json.loads(ln)["features"] for ln in lines[-limit:]])
 
 
 def send(url, n, shift):
